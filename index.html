@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DNCL Studio</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fb;color:#172338;font-family:system-ui,"Yu Gothic UI",sans-serif}
+header{background:#18365e;color:#fff;padding:18px 22px}header h1{margin:0;font-size:23px}header p{margin:5px 0 0;color:#d9e6f5;font-size:13px}
+main{max-width:1180px;margin:20px auto;padding:0 14px;display:grid;grid-template-columns:1.15fr .85fr;gap:15px}
+.panel{background:#fff;border:1px solid #dce4ef;border-radius:12px;padding:16px;box-shadow:0 2px 8px #1723380a}
+h2{font-size:16px;margin:0 0 10px}.hint{font-size:12px;line-height:1.65;color:#5d6c7f}
+textarea{width:100%;height:330px;resize:vertical;padding:12px;border:1px solid #bdcad9;border-radius:8px;font:14px/1.7 Consolas,monospace}
+button{border:0;border-radius:8px;padding:9px 14px;margin:5px 5px 5px 0;background:#1769d2;color:white;font-weight:650;cursor:pointer}button.alt{background:#e8eef7;color:#19395f}button:disabled{opacity:.45}
+#inputs{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:9px}.input label{display:block;font-size:12px;color:#536274;margin-bottom:4px}.input input{width:100%;padding:8px;border:1px solid #bdc9d8;border-radius:7px}
+pre{white-space:pre-wrap;overflow:auto;background:#101b2b;color:#e7efff;border-radius:8px;padding:12px;min-height:100px;font:13px/1.6 Consolas,monospace}
+#error{display:none;background:#fff1f0;color:#a3261c;border:1px solid #ffd1cc;border-radius:8px;padding:10px;white-space:pre-wrap;font-size:13px}
+.full{grid-column:1/-1}.status{font-size:12px;color:#536274}
+@media(max-width:800px){main{grid-template-columns:1fr}.full{grid-column:auto}}
+</style>
+</head>
+<body>
+<header><h1>DNCL Studio</h1><p>プログラムを入力して実行・ステップ確認する学習用ツール</p></header>
+<main>
+<section class="panel">
+<h2>① プログラム</h2>
+<p class="hint">ア、イ、ウ…は自動で入力欄になります。全角の「＋」「－」「＊＊」と行頭の「｜」に対応。例のコードは自由に書き換えられます。</p>
+<textarea id="code" spellcheck="false">x=ア
+y=イ
+もしx==4ならば:
+｜x=x＋1
+そうでなければ:
+｜y=y＊＊2
+表示する(x)
+表示する(y)</textarea>
+<div>
+<button id="run">▶ 実行</button><button class="alt" id="step">ステップ開始</button><button class="alt" id="next" disabled>次の1行</button><button class="alt" id="reset">リセット</button>
+</div><div class="status" id="status">コードを入力してください。</div>
+</section>
+<section class="panel">
+<h2>② 空欄の値</h2><p class="hint">検出された記号ごとに値を入力します。数値は数字で入力してください。</p>
+<div id="inputs"></div><button class="alt" id="refresh">入力欄を更新</button>
+<h2 style="margin-top:18px">③ 実行結果</h2><pre id="output">ここに結果が表示されます。</pre>
+</section>
+<section class="panel full">
+<h2>④ ステップ実行・変数の変化</h2><pre id="trace">「ステップ開始」後、「次の1行」を押すと変数の変化を確認できます。</pre>
+<div id="error"></div>
+</section>
+<section class="panel full">
+<h2>対応範囲（試作版）</h2>
+<p class="hint">代入、数値計算、比較、もし／そうでなければ、回数指定の繰り返し、表示する( ) に対応しています。授業で使うDNCLには教材や年度によって表記の違いがあります。未対応の命令はエラーとして行番号を表示します。配列や複雑な入れ子の制御構造は今後の拡張対象です。</p>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const marks='アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワ';
+let lines=[],pc=0,vars={},out=[],history=[],active=false;
+function norm(s){return s.replace(/＊＊/g,'**').replace(/[＋]/g,'+').replace(/[－−]/g,'-').replace(/[×]/g,'*').replace(/[÷]/g,'/').replace(/[＝]/g,'=').replace(/[＜]/g,'<').replace(/[＞]/g,'>').replace(/[（]/g,'(').replace(/[）]/g,')').replace(/[，]/g,',').replace(/　/g,' ')}
+function detect(){let found=[...new Set([...$('code').value].filter(c=>marks.includes(c)))];$('inputs').innerHTML='';found.forEach((k,i)=>{let d=document.createElement('div');d.className='input';let l=document.createElement('label');l.textContent=k+' の値';let x=document.createElement('input');x.id='v_'+k;x.value=String(i+1);d.append(l,x);$('inputs').append(d)});if(!found.length)$('inputs').textContent='空欄記号はありません。'}
+function parse(){lines=$('code').value.split(/\r?\n/).map((s,i)=>({raw:s,t:norm(s.replace(/^[｜|│┃]+\s*/,'').trim()),indent:(s.match(/^[｜|│┃]+/)||[''])[0].length,n:i+1})).filter(x=>x.t&&!x.t.startsWith('//')&&!x.t.startsWith('#'))}
+function err(l,m){throw Error(l+'行目: '+m)}
+function val(s,l){s=norm(s.trim());s=s.replace(/\bかつ\b/g,'&&').replace(/\bまたは\b/g,'||').replace(/\b真\b/g,'true').replace(/\b偽\b/g,'false');
+ for(const k of marks){if(s.includes(k)){if(!(k in vars))err(l,'「'+k+'」の値がありません');s=s.split(k).join('vars['+JSON.stringify(k)+']')}}
+ if(!/^[\w\s+\-*/%().,!<>=&|"'[\]]+$/.test(s))err(l,'式に未対応の文字があります: '+s);
+ try{return Function('vars','return ('+s+')')(vars)}catch(e){if(String(e.message).includes('行目'))throw e;err(l,'式を解釈できません: '+s)}
+}
+function log(n,desc){history.push(n+'行目 '+desc+'\n  '+Object.entries(vars).filter(([k])=>k!=='__loops').map(([k,v])=>k+'='+JSON.stringify(v)).join(', '))}
+function findIf(start){let depth=0,els=-1,end=-1;for(let j=start+1;j<lines.length;j++){let t=lines[j].t;if(/^もし/.test(t))depth++;if(/^ここまで/.test(t)){if(depth===0){end=j;break}depth--}if(/^そうでなければ:?$/.test(t)&&depth===0)els=j}return {els,end}}
+function one(){
+ if(pc>=lines.length){active=false;$('next').disabled=true;$('status').textContent='実行終了';return false}
+ const p=lines[pc],t=p.t;try{
+ let m;
+ if((m=t.match(/^もし\s*(.+?)\s*ならば:?$/))){let yes=!!val(m[1],p.n),b=findIf(pc);if(b.end>=0){pc=yes?pc+1:(b.els>=0?b.els+1:b.end+1)}else{pc=yes?pc+1:(b.els>=0?b.els+1:lines.length)}log(p.n,'条件='+yes);return true}
+ if(/^そうでなければ:?$/.test(t)){let b=findIf(pc);pc=b.end>=0?b.end+1:lines.length;log(p.n,'条件分岐を終了');return true}
+ if((m=t.match(/^(\w+)\s*=(?!=)\s*(.+)$/))){vars[m[1]]=val(m[2],p.n)}
+ else if((m=t.match(/^(?:表示する|表示|出力)\s*\((.*)\)$/))){out.push(String(val(m[1],p.n)))}
+ else if((m=t.match(/^(.+?)回繰り返す:?$/))){let count=Number(val(m[1],p.n));if(!Number.isInteger(count)||count<0||count>1000)err(p.n,'繰り返し回数は0〜1000の整数にしてください');vars.__loops=vars.__loops||[];vars.__loops.push({begin:pc+1,end:lines.length-1,left:count})}
+ else if(t==='ここまで'||t==='繰り返しここまで'){let a=vars.__loops?.[vars.__loops.length-1];if(a&&a.left>1){a.left--;pc=a.begin;log(p.n,'繰り返し');return true}else if(a)vars.__loops.pop()}
+ else err(p.n,'未対応の命令です: '+t);
+ pc++;log(p.n,t);return true;
+ }catch(e){active=false;$('next').disabled=true;$('error').style.display='block';$('error').textContent='実行エラー: '+e.message;$('status').textContent='エラーで停止';return false}
+}
+function start(){parse();vars={};out=[];history=[];pc=0;$('error').style.display='none';$('status').textContent='実行中';document.querySelectorAll('#inputs input').forEach(x=>{let k=x.id.slice(2),s=x.value.trim();vars[k]=s!==''&&!isNaN(Number(s))?Number(s):s});active=true;$('next').disabled=false;$('output').textContent='';$('trace').textContent=''}
+function update(){ $('output').textContent=out.join('\n')||'(表示する命令による出力はありません)';$('trace').textContent=history.join('\n\n')||'まだ実行履歴はありません。'}
+$('run').onclick=()=>{start();let n=0;while(active&&n++<10000)if(!one())break;update();if(n>=10000){$('error').style.display='block';$('error').textContent='実行回数が上限を超えました。無限ループの可能性があります。'}};
+$('step').onclick=()=>{start();one();update()};
+$('next').onclick=()=>{if(active)one();update()};
+$('reset').onclick=()=>{active=false;pc=0;vars={};out=[];history=[];$('next').disabled=true;$('output').textContent='ここに結果が表示されます。';$('trace').textContent='リセットしました。';$('status').textContent='停止中';$('error').style.display='none'};
+$('refresh').onclick=detect;$('code').addEventListener('input',detect);detect();
+</script>
+</body></html>
