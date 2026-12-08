@@ -164,6 +164,7 @@ async function checkForUpdates() {
   const checkButton = $("checkUpdate");
   const applyButton = $("applyUpdate");
   applyButton.onclick = null;
+  let latestConfirmed = false;
   checkButton.disabled = true;
   applyButton.disabled = true;
   status.textContent = "更新情報を確認中…";
@@ -184,6 +185,7 @@ async function checkForUpdates() {
       $("updateNotes").append(li);
     });
     const newer = compareVersions(manifest.version, APP_VERSION) > 0;
+    latestConfirmed = !newer;
     status.textContent = newer ? "新しいバージョンがあります" : "最新の状態です";
     $("updateSummary").textContent = manifest.summary || "";
     applyButton.disabled = !newer;
@@ -201,7 +203,9 @@ async function checkForUpdates() {
     $("updateSummary").textContent = error.message;
     $("updateNotes").replaceChildren();
   } finally {
-    checkButton.disabled = false;
+    // 最新版と確認できた場合だけ、再確認ボタンを無効にする。
+    // 更新がある場合や確認に失敗した場合は、再試行できるようにする。
+    checkButton.disabled = latestConfirmed;
   }
 }
 
