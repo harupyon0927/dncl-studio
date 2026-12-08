@@ -84,6 +84,13 @@ pre {
 @media(max-width:750px) {
   .grid { grid-template-columns: 1fr; }
 }
+
+.update-card { border: 1px solid #cbd5e1; }
+.update-status { display:inline-block; padding:5px 9px; border-radius:999px; background:#e8eef8; font-size:13px; }
+.update-notes { margin:10px 0; padding-left:20px; }
+.update-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+.update-muted { color:#64748b; font-size:13px; }
+
 </style>
 </head>
 <body>
@@ -129,10 +136,80 @@ y=イ
 <div id="error"></div>
 </section>
 
+
+<section class="card update-card" aria-labelledby="updateHeading">
+<h2 id="updateHeading">⑤ ソフトウェアアップデート</h2>
+<p><span class="update-status" id="updateStatus" role="status">更新情報を確認していません</span></p>
+<p>現在のバージョン：<strong id="currentVersion">v1.0.0</strong></p>
+<p>最新バージョン：<strong id="latestVersion">確認前</strong></p>
+<p id="updateSummary" class="update-muted">更新情報を取得して、変更内容を確認できます。</p>
+<ul id="updateNotes" class="update-notes"><li>「更新を確認」を押してください。</li></ul>
+<div class="update-actions">
+<button id="checkUpdate" class="primary" type="button">更新を確認</button>
+<button id="applyUpdate" type="button" disabled>この内容で更新</button>
+</div>
+<p id="updateHelp" class="update-muted">安全な更新サーバーはまだ接続されていません。現段階では更新情報の確認のみ利用できます。</p>
+</section>
+
 </main>
 
 <script>
 const $ = id => document.getElementById(id);
+
+const APP_VERSION = "1.0.0";
+const UPDATE_MANIFEST_URL = "./update-manifest.json";
+
+async function checkForUpdates() {
+  const status = $("updateStatus");
+  const checkButton = $("checkUpdate");
+  const applyButton = $("applyUpdate");
+  checkButton.disabled = true;
+  applyButton.disabled = true;
+  status.textContent = "更新情報を確認中…";
+  try {
+    const response = await fetch(UPDATE_MANIFEST_URL, { cache: "no-store" });
+    if (!response.ok) throw new Error("更新情報を取得できませんでした");
+    const manifest = await response.json();
+    if (!manifest || typeof manifest.version !== "string" ||
+        !Array.isArray(manifest.notes)) {
+      throw new Error("更新情報の形式が正しくありません");
+    }
+    $("currentVersion").textContent = "v" + APP_VERSION;
+    $("latestVersion").textContent = "v" + manifest.version;
+    $("updateNotes").replaceChildren();
+    manifest.notes.forEach(note => {
+      const li = document.createElement("li");
+      li.textContent = String(note);
+      $("updateNotes").append(li);
+    });
+    const newer = compareVersions(manifest.version, APP_VERSION) > 0;
+    status.textContent = newer ? "新しいバージョンがあります" : "最新の状態です";
+    $("updateSummary").textContent = manifest.summary || "";
+    $("updateHelp").textContent = newer
+      ? "更新内容の確認はできます。適用には安全な更新サーバーの設定が必要です。"
+      : "現在利用できる更新はありません。";
+  } catch (error) {
+    status.textContent = "更新情報を確認できません";
+    $("updateSummary").textContent = error.message;
+    $("updateNotes").replaceChildren();
+  } finally {
+    checkButton.disabled = false;
+  }
+}
+
+function compareVersions(a, b) {
+  const aa = a.split(".").map(n => Number(n));
+  const bb = b.split(".").map(n => Number(n));
+  for (let i = 0; i < Math.max(aa.length, bb.length); i++) {
+    const x = aa[i] || 0;
+    const y = bb[i] || 0;
+    if (x !== y) return x > y ? 1 : -1;
+  }
+  return 0;
+}
+
+$("checkUpdate").addEventListener("click", checkForUpdates);
+
 
 const blankChars =
 "アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワ";
